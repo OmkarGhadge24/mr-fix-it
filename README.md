@@ -10,7 +10,6 @@ The application does not automatically assign technicians, process payments, sen
 Mr Fix IT/
 ├── client/       React/Vite frontend
 ├── server/       Express/Prisma/PostgreSQL backend
-├── Project.md    Full application architecture and AI-oriented guide
 └── README.md     GitHub setup and usage guide
 ```
 
@@ -146,7 +145,5 @@ npm run build --prefix client
 
 ## Documentation
 
-- [Project.md](Project.md) — complete application guide for developers and AI assistants
 - [server/API.md](server/API.md) — REST endpoint reference
 - [server/prisma/schema.prisma](server/prisma/schema.prisma) — database model
-
