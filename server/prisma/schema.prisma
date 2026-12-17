@@ -1,0 +1,371 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  TECHNICIAN
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum ListingStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum EstimateDecisionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum BookingStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+  ON_THE_WAY
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum ReviewStatus {
+  APPROVED
+  HIDDEN
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWED
+  DISMISSED
+}
+
+model User {
+  id            String        @id @default(cuid())
+  name          String
+  email         String        @unique
+  phone         String?
+  passwordHash  String
+  role          UserRole
+  accountStatus AccountStatus @default(ACTIVE)
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @db.Timestamptz(3)
+
+  technicianProfile TechnicianProfile?
+  addresses         CustomerAddress[]
+  customerBookings  Booking[]             @relation("CustomerBookings")
+  changedStatuses   BookingStatusHistory[]
+  reviews           Review[]              @relation("CustomerReviews")
+  reports           ContentReport[]
+  verificationReviewedProfiles TechnicianProfile[] @relation("TechnicianVerificationReviewer")
+  verificationReviewActions TechnicianVerificationReview[] @relation("TechnicianVerificationAction")
+  submittedEstimateRevisions QuotationRevision[] @relation("EstimateSubmittedBy")
+  decidedEstimateRevisions QuotationRevision[] @relation("EstimateDecidedBy")
+
+  @@index([role, accountStatus])
+  @@map("users")
+}
+
+model CustomerAddress {
+  id          String   @id @default(cuid())
+  customerId  String
+  label       String
+  addressText String
+  locality    String
+  city        String
+  latitude    Float?
+  longitude   Float?
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  customer User      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  bookings Booking[]
+
+  @@index([customerId])
+  @@index([city, locality])
+  @@index([latitude, longitude])
+  @@map("customer_addresses")
+}
+
+model TechnicianProfile {
+  id                String        @id @default(cuid())
+  userId            String        @unique
+  businessName      String
+  description       String
+  experienceYears   Int           @default(0)
+  publicPhone       Boolean       @default(false)
+  profileImageUrl   String?
+  serviceRadiusKm   Float         @default(20)
+  listingStatus     ListingStatus @default(PENDING)
+  listingNote       String?
+  verificationSubmittedAt DateTime? @db.Timestamptz(3)
+  verificationReviewedAt  DateTime? @db.Timestamptz(3)
+  verificationReviewedById String?
+  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
+
+  user          User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verificationReviewedBy User? @relation("TechnicianVerificationReviewer", fields: [verificationReviewedById], references: [id], onDelete: SetNull)
+  verificationReviews TechnicianVerificationReview[]
+  services      TechnicianService[]
+  serviceAreas  TechnicianServiceArea[]
+  availability  TechnicianAvailability[]
+  bookings      Booking[]               @relation("TechnicianBookings")
+  reviews       Review[]                @relation("TechnicianReviews")
+
+  @@index([listingStatus, serviceRadiusKm])
+  @@map("technician_profiles")
+}
+
+model TechnicianVerificationReview {
+  id           String        @id @default(cuid())
+  technicianId String
+  reviewerId   String
+  status       ListingStatus
+  note         String?
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+
+  technician TechnicianProfile @relation(fields: [technicianId], references: [id], onDelete: Cascade)
+  reviewer   User              @relation("TechnicianVerificationAction", fields: [reviewerId], references: [id], onDelete: Restrict)
+
+  @@index([technicianId, createdAt])
+  @@map("technician_verification_reviews")
+}
+
+model ServiceCategory {
+  id            String               @id @default(cuid())
+  name          String
+  slug          String               @unique
+  description   String
+  isActive      Boolean              @default(true)
+  createdAt     DateTime             @default(now()) @db.Timestamptz(3)
+  subcategories ServiceSubcategory[]
+
+  @@index([isActive, name])
+  @@map("service_categories")
+}
+
+model ServiceSubcategory {
+  id          String   @id @default(cuid())
+  categoryId  String
+  name        String
+  slug        String   @unique
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  category ServiceCategory     @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  services TechnicianService[]
+  bookings Booking[]
+
+  @@unique([categoryId, name])
+  @@index([categoryId, isActive])
+  @@map("service_subcategories")
+}
+
+model TechnicianService {
+  technicianId  String
+  subcategoryId String
+  startingPrice Decimal? @db.Decimal(10, 2)
+  notes         String?
+
+  technician  TechnicianProfile @relation(fields: [technicianId], references: [id], onDelete: Cascade)
+  subcategory ServiceSubcategory @relation(fields: [subcategoryId], references: [id], onDelete: Cascade)
+
+  @@id([technicianId, subcategoryId])
+  @@index([subcategoryId])
+  @@map("technician_services")
+}
+
+model TechnicianServiceArea {
+  id            String  @id @default(cuid())
+  technicianId  String
+  locality      String
+  city          String
+  latitude      Float?
+  longitude     Float?
+  radiusKm      Float  @default(15)
+
+  technician TechnicianProfile @relation(fields: [technicianId], references: [id], onDelete: Cascade)
+
+  @@index([city, locality])
+  @@index([technicianId])
+  @@index([latitude, longitude])
+  @@map("technician_service_areas")
+}
+
+model TechnicianAvailability {
+  id           String  @id @default(cuid())
+  technicianId String
+  dayOfWeek    Int
+  startTime    String
+  endTime      String
+  isAvailable  Boolean @default(true)
+
+  technician TechnicianProfile @relation(fields: [technicianId], references: [id], onDelete: Cascade)
+
+  @@unique([technicianId, dayOfWeek, startTime])
+  @@index([technicianId, dayOfWeek, isAvailable])
+  @@map("technician_availability")
+}
+
+model Booking {
+  id               String        @id @default(cuid())
+  customerId       String
+  technicianId     String
+  subcategoryId    String
+  addressId        String?
+  addressText      String
+  locality         String
+  city             String
+  issueDescription String
+  preferredAt      DateTime      @db.Timestamptz(3)
+  status           BookingStatus @default(PENDING)
+  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @db.Timestamptz(3)
+
+  customer       User                    @relation("CustomerBookings", fields: [customerId], references: [id], onDelete: Restrict)
+  technician     TechnicianProfile       @relation("TechnicianBookings", fields: [technicianId], references: [id], onDelete: Restrict)
+  subcategory    ServiceSubcategory      @relation(fields: [subcategoryId], references: [id], onDelete: Restrict)
+  address        CustomerAddress?        @relation(fields: [addressId], references: [id], onDelete: SetNull)
+  statusHistory  BookingStatusHistory[]
+  quotation      Quotation?
+  finalCharges   FinalCharge?
+  review         Review?
+
+  @@index([customerId, createdAt])
+  @@index([technicianId, status, createdAt])
+  @@index([status, createdAt])
+  @@map("bookings")
+}
+
+model BookingStatusHistory {
+  id        String        @id @default(cuid())
+  bookingId String
+  oldStatus BookingStatus?
+  newStatus BookingStatus
+  changedBy String
+  note      String?
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+
+  booking  Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  actor    User    @relation(fields: [changedBy], references: [id], onDelete: Restrict)
+
+  @@index([bookingId, createdAt])
+  @@map("booking_status_history")
+}
+
+model Quotation {
+  id               String   @id @default(cuid())
+  bookingId        String   @unique
+  inspectionAmount Decimal  @default(0) @db.Decimal(10, 2)
+  labourAmount     Decimal  @default(0) @db.Decimal(10, 2)
+  partsAmount      Decimal  @default(0) @db.Decimal(10, 2)
+  otherAmount      Decimal  @default(0) @db.Decimal(10, 2)
+  otherDescription String?
+  estimatedTotal   Decimal  @db.Decimal(10, 2)
+  notes            String?
+  validUntil       DateTime? @db.Timestamptz(3)
+  currentRevisionId String?  @unique
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  currentRevision QuotationRevision? @relation("CurrentQuotationRevision", fields: [currentRevisionId], references: [id], onDelete: SetNull)
+  revisions QuotationRevision[] @relation("QuotationRevisionHistory")
+
+  @@map("quotations")
+}
+
+model QuotationRevision {
+  id               String                 @id @default(cuid())
+  quotationId      String
+  version          Int
+  inspectionAmount Decimal                @default(0) @db.Decimal(10, 2)
+  labourAmount     Decimal                @default(0) @db.Decimal(10, 2)
+  partsAmount      Decimal                @default(0) @db.Decimal(10, 2)
+  otherAmount      Decimal                @default(0) @db.Decimal(10, 2)
+  otherDescription String?
+  estimatedTotal   Decimal                @db.Decimal(10, 2)
+  notes            String?
+  validUntil       DateTime?              @db.Timestamptz(3)
+  submittedAt      DateTime              @default(now()) @db.Timestamptz(3)
+  submittedById    String
+  decisionStatus   EstimateDecisionStatus @default(PENDING)
+  decisionAt       DateTime?              @db.Timestamptz(3)
+  customerResponse String?
+  decidedById      String?
+
+  quotation  Quotation  @relation("QuotationRevisionHistory", fields: [quotationId], references: [id], onDelete: Cascade)
+  currentFor Quotation? @relation("CurrentQuotationRevision")
+  submittedBy User      @relation("EstimateSubmittedBy", fields: [submittedById], references: [id], onDelete: Restrict)
+  decidedBy   User?     @relation("EstimateDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
+
+  @@unique([quotationId, version])
+  @@index([quotationId, submittedAt])
+  @@map("quotation_revisions")
+}
+
+model FinalCharge {
+  id                String   @id @default(cuid())
+  bookingId         String   @unique
+  labourAmount      Decimal  @default(0) @db.Decimal(10, 2)
+  partsAmount       Decimal  @default(0) @db.Decimal(10, 2)
+  otherAmount       Decimal  @default(0) @db.Decimal(10, 2)
+  otherDescription  String?
+  finalTotal        Decimal  @db.Decimal(10, 2)
+  paymentMethod     String?
+  markedPaid        Boolean  @default(false)
+  recordedAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@map("final_charges")
+}
+
+model Review {
+  id           String       @id @default(cuid())
+  bookingId    String       @unique
+  customerId   String
+  technicianId String
+  rating       Int
+  reviewText   String?
+  status       ReviewStatus @default(APPROVED)
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
+
+  booking    Booking           @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer   User              @relation("CustomerReviews", fields: [customerId], references: [id], onDelete: Restrict)
+  technician TechnicianProfile @relation("TechnicianReviews", fields: [technicianId], references: [id], onDelete: Restrict)
+
+  @@index([technicianId, status, createdAt])
+  @@map("reviews")
+}
+
+model ContentReport {
+  id         String       @id @default(cuid())
+  reporterId String
+  targetType String
+  targetId   String
+  reason     String
+  status     ReportStatus @default(OPEN)
+  createdAt  DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime     @updatedAt @db.Timestamptz(3)
+
+  reporter User @relation(fields: [reporterId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+  @@map("content_reports")
+}
